@@ -33,15 +33,15 @@ function match(e,showDate){
 const state=e.status;
 const final=state==="finished"&&Number.isInteger(e.home_score)&&Number.isInteger(e.away_score);
 const desc=state==="ongoing"?'<small class="live">En cours'+(e.status_confirmed?'':'*')+'</small>':state==="finished"?'<small>Terminé</small>':state==="past"?'<small>Fin à confirmer</small>':state==="postponed"?'<small>Reporté</small>':state==="cancelled"?'<small>Annulé</small>':"";
-const time=final?'<span style="font-size:15px">'+e.home_score+' – '+e.away_score+'</span>':state==="finished"?'<span>—</span>':escape(e.start.slice(11,16));
+const time=final?'<span style="font-size:15px">'+e.home_score+' – '+e.away_score+'</span>':state==="finished"?'<span>—</span>':e.time_unknown?'<small>Heure à confirmer</small>':escape(e.start.slice(11,16));
 const channels=(e.channels||[]).length?e.channels.map(c=>'<b>'+escape(c)+'</b>').join("")+'<small>'+escape(e.free===true?"Gratuit":e.origin==="api"?"À vérifier":"Accès selon offre")+'</small>':'<b style="font-weight:600;font-style:normal;color:var(--muted)">Chaîne à confirmer</b>';
 return '<article class="event">'+star(id(e),e.home+" "+e.away)+'<div class="teams">'+team(e.home,e.sport)+team(e.away,e.sport)+'</div><div class="time">'+time+(showDate?'<small>'+dayOf(e).slice(8,10)+'/'+dayOf(e).slice(5,7)+'</small>':"")+desc+'</div><div class="channel">'+channels+'</div></article>'}
 function grouped(rows,showDate=false){if(!rows.length)return '<p class="empty">'+(loading&&!data?"Chargement…":"Aucun événement renseigné pour cette sélection.")+'</p>';const g=new Map();rows.forEach(e=>{let k=e.sport+"|"+e.league;if(!g.has(k))g.set(k,[]);g.get(k).push(e)});return [...g.values()].map(list=>'<section class="group"><div class="group-title"><span>'+escape((sports.find(s=>s[0]===list[0].sport)?.[1]||"")+" "+list[0].league)+'</span>'+star(leagueId(list[0]),list[0].league)+'</div>'+list.map(e=>match(e,showDate)).join("")+'</section>').join("")}
 function sourceNotice(){
 if(!data){notice.innerHTML=failed?'Connexion indisponible. <button data-refresh>Réessayer</button>':'Chargement du programme…';return}
 const d=data.diagnostics||{}, n=data.provider_events||0;
-let s=data.refreshing?"Synchronisation du calendrier et des chaînes…":d.ok||d.football_data?.ok?("Calendrier : "+(d.calendar_ok||0)+" requêtes réussies · TV : "+(d.tv_ok||0)+" · "+n+" événements fournisseur."):"Flux indisponible : programme incomplet." ;
-notice.innerHTML='<strong>Programme France · couverture partielle</strong><br>'+escape(s)+' '+escape(data.editorial_events+" événements issus de la base initiale.")+(failed?" · Connexion interrompue, dernière réponse conservée.":"")+'<br><button data-refresh>↻ Actualiser</button> · <button data-page="info">Détails</button>';
+let s=data.refreshing?"Synchronisation du calendrier et des chaînes…":d.ok||d.football_data?.ok||d.open_calendars?.ok?("Calendrier : "+(d.calendar_ok||0)+" requêtes réussies · TV : "+(d.tv_ok||0)+" · "+n+" événements fournisseur."):"Flux indisponible : programme incomplet." ;
+notice.innerHTML='<strong>Programme France · couverture partielle</strong><br>'+escape(s)+(d.open_calendars?'<br>Calendriers ouverts : '+escape((d.open_calendars.rows||0)+" entrées récupérées"):'')+' '+escape(data.editorial_events+" événements issus de la base initiale.")+(failed?" · Connexion interrompue, dernière réponse conservée.":"")+'<br><button data-refresh>↻ Actualiser</button> · <button data-page="info">Détails</button><br><a href="https://sporting-events.org/data/" rel="noopener" target="_blank">Calendriers : Sporting Events</a>';
 }
 function render(){
 if(!date||!days().includes(date))date=data?.today||today();
