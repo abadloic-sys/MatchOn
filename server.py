@@ -295,7 +295,11 @@ def editorial_updates(day):
     return out
 
 def merge_event(old,e):
-    old["channels"]=list(dict.fromkeys(old.get("channels",[])+e.get("channels",[])))
+    # A verified editorial listing supersedes unverified channel guesses.
+    if e.get("tv_verified") and not old.get("tv_verified"):
+        old["channels"]=list(dict.fromkeys(e.get("channels",[])))
+    elif not old.get("tv_verified") or e.get("tv_verified"):
+        old["channels"]=list(dict.fromkeys(old.get("channels",[])+e.get("channels",[])))
     old["sources"]=list(dict.fromkeys(old.get("sources",[])+e.get("sources",[])))
     if old["origin"]!=e["origin"]: old["origin"]="mixed"
     if e.get("tv_verified"): old["tv_verified"]=True; old["verified_at"]=e.get("verified_at")
@@ -304,7 +308,12 @@ def merge_event(old,e):
     if state and (old.get("provider_status")!="finished" or state=="finished"):
         old["provider_status"]=state
         if state=="finished" and all(type(e.get(k)) is int for k in ("home_score","away_score")):
-            old["home_score"],old["away_score"]=e["home_score"],e["away_score"]
+            incoming=(e["home_score"],e["away_score"])
+            previous=(old.get("home_score"),old.get("away_score"))
+            if old.get("score_conflict") or all(type(x) is int for x in previous) and previous!=incoming:
+                old["home_score"]=old["away_score"]=None
+                old["score_conflict"]=True
+            else: old["home_score"],old["away_score"]=incoming
     return old
 
 def consolidate(rows):
@@ -581,7 +590,12 @@ def selftest():
     assert cal.count("BEGIN:VEVENT")==1 and "TRIGGER:-PT15M" in cal
     assert not active_sub({"status":"past_due"}) and active_sub({"status":"active"})
     assert not billing_config() or billing_config()[0].startswith("sk_test_")
-    print("MatchOn V11: 12 contrôles backend OK (hors réseau)",flush=True)
+    v=event(channels=["CANAL+"],tv_verified=True,origin="editorial")
+    assert consolidate([event(channels=["Autre"]),v])[0]["channels"]==["CANAL+"]
+    assert consolidate([v,event(channels=["Autre"])])[0]["channels"]==["CANAL+"]
+    conflicting=consolidate([event(provider_status="finished",home_score=1,away_score=0),event(provider_status="finished",home_score=2,away_score=0)])[0]
+    assert conflicting["score_conflict"] and conflicting["home_score"] is None
+    print("MatchOn V11: contrôles backend OK (hors réseau)",flush=True)
 
 if __name__=="__main__":
     selftest()
