@@ -31,14 +31,14 @@ def seed_events():
         sport = re.search(r"\bs(\d+)\b",attrs)
         league = re.search(r'<div class="league">(.*?)</div>',body,re.S)
         teams = re.findall(r'<div class="team"><span class="crest">.*?</span><span>(.*?)</span></div>',body,re.S)
-        channel = re.search(r'<div class="channel">.*?<b>(.*?)</b>',body,re.S)
+        channel = re.search(r'<div class="channel[^"]*">.*?<b>(.*?)</b>',body,re.S)
         if not (start and sport and league and teams and channel): continue
         n = int(sport.group(1))
         if n >= len(SPORTS): continue
         raw_league = text(league.group(1))
         league_name = raw_league.split(" ",1)[1] if " " in raw_league else raw_league
         sources = list(dict.fromkeys(html.unescape(v) for v in re.findall(r'<a class="source" href="([^"]+)"',body) if v.startswith("https://")))
-        notes = re.search(r'<div class="channel">.*?<small[^>]*>(.*?)</small>',body,re.S)
+        notes = re.search(r'<div class="channel[^"]*">.*?<small[^>]*>(.*?)</small>',body,re.S)
         e = dict(start=start.group(1),sport=SPORTS[n],league=league_name,home=text(teams[0]),away=text(teams[1]) if len(teams)>1 else "",channels=[text(channel.group(1))],free="free-event" in attrs,sources=sources,note=text(notes.group(1)) if notes else "Programme éditorial du 5 décembre 2026",origin="editorial")
         k=key(e)
         if k not in seen: rows.append(e); seen.add(k)
