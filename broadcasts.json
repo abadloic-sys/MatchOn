@@ -1,1 +1,236 @@
-[]
+[
+  {
+    "start": "2026-12-06T20:45:00+01:00",
+    "sport": "Football",
+    "league": "Ligue 1",
+    "home": "Marseille",
+    "away": "Nice",
+    "channels": [
+      "Ligue 1+ 2"
+    ],
+    "free": false,
+    "source": "https://ligue1.com/fr/articles/l1_article_5704-les-compositions-probables-l1-2026-2027",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-12T17:15:00+01:00",
+    "sport": "Football",
+    "league": "Ligue 1",
+    "home": "PSG",
+    "away": "Paris FC",
+    "channels": [
+      "Ligue 1+"
+    ],
+    "free": false,
+    "source": "https://ligue1.com/fr/articles/l1_article_5979-programmation-tv-de-la-j13-a-la-j18",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-12T20:45:00+01:00",
+    "sport": "Football",
+    "league": "Ligue 1",
+    "home": "Nice",
+    "away": "Lens",
+    "channels": [
+      "Ligue 1+"
+    ],
+    "free": false,
+    "source": "https://ligue1.com/fr/articles/l1_article_5979-programmation-tv-de-la-j13-a-la-j18",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-12T20:45:00+01:00",
+    "sport": "Football",
+    "league": "Ligue 1",
+    "home": "Angers",
+    "away": "Strasbourg",
+    "channels": [
+      "Ligue 1+"
+    ],
+    "free": false,
+    "source": "https://ligue1.com/fr/articles/l1_article_5979-programmation-tv-de-la-j13-a-la-j18",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-12T20:45:00+01:00",
+    "sport": "Football",
+    "league": "Ligue 1",
+    "home": "Brest",
+    "away": "Troyes",
+    "channels": [
+      "Ligue 1+"
+    ],
+    "free": false,
+    "source": "https://ligue1.com/fr/articles/l1_article_5979-programmation-tv-de-la-j13-a-la-j18",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-12T20:45:00+01:00",
+    "sport": "Football",
+    "league": "Ligue 1",
+    "home": "Le Havre",
+    "away": "Le Mans",
+    "channels": [
+      "Ligue 1+"
+    ],
+    "free": false,
+    "source": "https://ligue1.com/fr/articles/l1_article_5979-programmation-tv-de-la-j13-a-la-j18",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-13T15:00:00+01:00",
+    "sport": "Football",
+    "league": "Ligue 1",
+    "home": "Lorient",
+    "away": "Lille",
+    "channels": [
+      "Ligue 1+"
+    ],
+    "free": false,
+    "source": "https://ligue1.com/fr/articles/l1_article_5979-programmation-tv-de-la-j13-a-la-j18",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-13T17:15:00+01:00",
+    "sport": "Football",
+    "league": "Ligue 1",
+    "home": "Rennes",
+    "away": "Monaco",
+    "channels": [
+      "Ligue 1+"
+    ],
+    "free": false,
+    "source": "https://ligue1.com/fr/articles/l1_article_5979-programmation-tv-de-la-j13-a-la-j18",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-13T20:45:00+01:00",
+    "sport": "Football",
+    "league": "Ligue 1",
+    "home": "Lyon",
+    "away": "Marseille",
+    "channels": [
+      "Ligue 1+"
+    ],
+    "free": false,
+    "source": "https://ligue1.com/fr/articles/l1_article_5979-programmation-tv-de-la-j13-a-la-j18",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-08T21:00:00+01:00",
+    "sport": "Football",
+    "league": "Ligue des champions",
+    "home": "Aston Villa",
+    "away": "PSG",
+    "channels": [
+      "CANAL+ FOOT"
+    ],
+    "free": false,
+    "source": "https://www.canalplus.com/articles/sports/ligue-des-champions-chaines-heures-le-programme-tv-des-prochains-matches",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-08T21:00:00+01:00",
+    "sport": "Football",
+    "league": "Ligue des champions",
+    "home": "Barcelone",
+    "away": "Manchester City",
+    "channels": [
+      "CANAL+ SPORT"
+    ],
+    "free": false,
+    "source": "https://www.canalplus.com/articles/sports/ligue-des-champions-chaines-heures-le-programme-tv-des-prochains-matches",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-09T21:00:00+01:00",
+    "sport": "Football",
+    "league": "Ligue des champions",
+    "home": "Arsenal",
+    "away": "Real Madrid",
+    "channels": [
+      "CANAL+"
+    ],
+    "free": false,
+    "source": "https://www.canalplus.com/articles/sports/ligue-des-champions-chaines-heures-le-programme-tv-des-prochains-matches",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-09T21:00:00+01:00",
+    "sport": "Football",
+    "league": "Ligue des champions",
+    "home": "Stuttgart",
+    "away": "Lille",
+    "channels": [
+      "CANAL+ FOOT"
+    ],
+    "free": false,
+    "source": "https://www.canalplus.com/articles/sports/ligue-des-champions-chaines-heures-le-programme-tv-des-prochains-matches",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-09T21:00:00+01:00",
+    "sport": "Football",
+    "league": "Ligue des champions",
+    "home": "Lens",
+    "away": "Bodø/Glimt",
+    "channels": [
+      "CANAL+ SPORT"
+    ],
+    "free": false,
+    "source": "https://www.canalplus.com/articles/sports/ligue-des-champions-chaines-heures-le-programme-tv-des-prochains-matches",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-06T14:00:00+01:00",
+    "sport": "Formule 1",
+    "league": "Grand Prix d’Abu Dhabi",
+    "home": "Course",
+    "away": "",
+    "channels": [
+      "SPORT+"
+    ],
+    "free": true,
+    "source": "https://www.canalplus.com/articles/sports/quels-matches-suivre-gratuitement-avec-sport-cette-semaine",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-09T14:00:00+01:00",
+    "sport": "Football",
+    "league": "Youth League",
+    "home": "Arsenal U19",
+    "away": "Real Madrid U19",
+    "channels": [
+      "SPORT+"
+    ],
+    "free": true,
+    "source": "https://www.canalplus.com/articles/sports/quels-matches-suivre-gratuitement-avec-sport-cette-semaine",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-11T21:00:00+01:00",
+    "sport": "Rugby",
+    "league": "PRO D2",
+    "home": "Agen",
+    "away": "Aurillac",
+    "channels": [
+      "SPORT+"
+    ],
+    "free": true,
+    "source": "https://www.canalplus.com/articles/sports/quels-matches-suivre-gratuitement-avec-sport-cette-semaine",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  },
+  {
+    "start": "2026-12-13T14:55:00+01:00",
+    "sport": "Football",
+    "league": "Premier League",
+    "home": "Brighton",
+    "away": "Everton",
+    "channels": [
+      "SPORT+"
+    ],
+    "free": true,
+    "source": "https://www.canalplus.com/articles/sports/quels-matches-suivre-gratuitement-avec-sport-cette-semaine",
+    "verified_at": "2026-12-06T00:00:00+01:00"
+  }
+]
