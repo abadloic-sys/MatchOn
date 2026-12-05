@@ -21,7 +21,11 @@ def text(s):
 def norm(s):
     return "".join(c for c in unicodedata.normalize("NFKD",str(s).casefold()) if c.isalnum())
 def key(e):
-    return (e["sport"], e["start"][:16], norm(e["home"]), norm(e["away"]))
+    # Exact time plus explicit aliases only; no fuzzy cross-sport match.
+    aliases={"football":{"olympiquedemarseille":"marseille","olympiquemarseille":"marseille","parissaintgermain":"psg","parissg":"psg","olympiquelyonnais":"lyon","olympiquelyon":"lyon","losclille":"lille","lilleosc":"lille","ajauxerre":"auxerre","rclens":"lens","havreac":"lehavre","lehavreac":"lehavre","asmonaco":"monaco","angerssco":"angers","parisfc":"parisfc","lemansfc":"lemans","staderennaisfc1901":"rennes","staderennaisfc":"rennes","staderennais":"rennes","stadebrestois29":"brest","stadebrestois":"brest","ogcnice":"nice","estactroyes":"troyes","toulousefc":"toulouse","fclorient":"lorient","manchesterunitedfc":"manchesterunited","coventrycityfc":"coventry","arsenalfc":"arsenal","liverpoolfc":"liverpool","manchestercityfc":"manchestercity","astonvillafc":"astonvilla","fcbarcelona":"barcelone","barcelona":"barcelone","realmadridcf":"realmadrid"}}
+    a=aliases.get(norm(e["sport"]),{})
+    home,away=norm(e["home"]),norm(e["away"])
+    return (e["sport"], e["start"][:16], a.get(home,home), a.get(away,away))
 def seed_events():
     # Parse the preserved V7 editorial snapshot. No new schedule is invented.
     source = (ROOT / "index.html").read_text(encoding="utf-8")
@@ -221,13 +225,16 @@ def snapshot():
         start=dt.datetime.fromisoformat(e["start"])
         end=start+dt.timedelta(minutes=DURATIONS.get(e["sport"],150))
         confirmed=e.get("provider_status")
+        if confirmed=="ongoing" and now>start+dt.timedelta(hours=8): confirmed=None
         e["status"]=confirmed or ("upcoming" if now<start else "ongoing" if now<end else "past")
         e["status_confirmed"]=bool(confirmed)
         if e["status"]!="finished": e["home_score"]=e["away_score"]=None
-    api_count=sum(e["origin"] in ("api","mixed") for e in events)
+    api_count=sum(e["origin"] in ("api","mixed","calendar") for e in events)
     return dict(generated_at=now.isoformat(),today=str(day),coverage="partial",horizon=HORIZON,history=HISTORY,trial=os.getenv("MATCHON_TRIAL","1")=="1",live_confirmed=False,diagnostics=diag,refreshing=refreshing,last_provider_success=updated,provider_events=api_count,editorial_events=sum(e["origin"] in ("editorial","mixed") for e in events),events=events)
 
 class Handler(BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        self.do_GET()
     def do_GET(self):
         path=urlsplit(self.path).path
         files={"/":("hosted.html","text/html; charset=utf-8"),"/apercu":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/manifest.webmanifest":("manifest.webmanifest","application/manifest+json"),"/icon.svg":("icon.svg","image/svg+xml"),"/sw.js":("sw.js","text/javascript; charset=utf-8")}
@@ -249,7 +256,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","same-origin")
         self.end_headers()
-        self.wfile.write(body)
+        if self.command!="HEAD": self.wfile.write(body)
 
 if __name__=="__main__":
     port=int(os.environ.get("PORT","8080"))
