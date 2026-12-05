@@ -126,7 +126,8 @@ def fetch_tv(day):
             diag["failed"]+=1
             diag["last_error"]=type(exc).__name__+(" "+str(exc.code) if hasattr(exc,"code") else "")
             consecutive_failures+=1
-            if consecutive_failures>=5: break
+            # Stop the batch immediately on a provider rate limit.
+            if getattr(exc,"code",None)==429 or consecutive_failures>=5: break
         if trial: time.sleep(max(0,2.2-(time.monotonic()-started)))
         if rows and diag["ok"]%5==0:
             with LOCK:
@@ -212,7 +213,7 @@ def open_dataset_row(row, sport, competition, slug, day):
     # No channel or score is guessed.
     return dict(start=start.isoformat(),sport=sport,league=competition,home=h,away=a,channels=[],free=None,
                 sources=["https://sporting-events.org/data/"+slug+"/"],note="Sporting Events · calendrier ouvert",
-                origin="calendar",provider_id="open:"+str(row.get("url") or (slug+":"+str(row.get("match")))),
+                origin="calendar",provider_id="open:"+hashlib.sha256((slug+"|"+start.isoformat()+"|"+h+"|"+a).encode()).hexdigest(),
                 provider_status=confirmed,home_score=None,away_score=None,time_unknown=not bool(t))
 
 def open_calendars(day):
@@ -365,6 +366,8 @@ def ics_file(events,minutes):
     return ("\r\n".join(lines)+"\r\n").encode()
 
 class Handler(BaseHTTPRequestHandler):
+    def log_request(self,code="-",size="-"):
+        self.log_message("%s %s %s %s",self.command,urlsplit(self.path).path,code,size)
     def reply(self,status,payload,kind="application/json; charset=utf-8",extra=()):
         body=json.dumps(payload,ensure_ascii=False).encode() if isinstance(payload,dict) else payload
         self.send_response(status)
