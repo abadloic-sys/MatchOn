@@ -486,12 +486,32 @@ class Handler(BaseHTTPRequestHandler):
                 if not cfg: self.reply(503,{"error":"Abonnement test non configuré"}); return
                 if active_sub(sub_details(self.headers)): self.reply(409,{"error":"Abonnement déjà actif"}); return
                 price=stripe_call("prices/"+quote(cfg[1],safe=""))
-                if price.get("livemode") is not False or price.get("unit_amount")!=199 or price.get("currency")!="eur" or price.get("recurring",{}).get("interval")!="month" or price.get("recurring",{}).get("interval_count")!=1: raise ValueError("price mismatch")
+                if price.get("active") is not True or price.get("livemode") is not False or price.get("unit_amount")!=199 or price.get("currency")!="eur" or price.get("recurring",{}).get("interval")!="month" or price.get("recurring",{}).get("interval_count")!=1: raise ValueError("price mismatch")
                 nonce=secrets.token_urlsafe(24)
                 d=stripe_call("checkout/sessions",{"mode":"subscription","line_items[0][price]":cfg[1],"line_items[0][quantity]":"1","client_reference_id":nonce,"success_url":APP_URL+"/api/plus/return?session_id={CHECKOUT_SESSION_ID}","cancel_url":APP_URL+"/?plus=cancel"})
                 u=d.get("url","")
                 if urlsplit(u).scheme!="https" or urlsplit(u).hostname!="checkout.stripe.com": raise ValueError()
                 self.reply(200,{"url":u},extra=[("Set-Cookie","matchon_checkout="+signed(nonce)+"; Path=/; Max-Age=86400; Secure; HttpOnly; SameSite=Lax")]); return
+            if path=="/api/plus/recovery":
+                d=sub_details(self.headers)
+                if not active_sub(d): self.reply(403,{"error":"Abonnement test actif requis"}); return
+                # Bearer recovery token, deliberately sandbox-only and short-lived.
+                expires=int(time.time())+7*86400
+                code=signed("recover:"+d["id"]+":"+str(expires))
+                self.reply(200,{"code":code,"valid_days":7}); return
+            if path=="/api/plus/restore":
+                size=int(self.headers.get("Content-Length","0"))
+                if not 0<size<=2048: self.reply(400,{"error":"Code invalide"}); return
+                payload=json.loads(self.rfile.read(size))
+                code=payload.get("code","")
+                if not billing_config() or not isinstance(code,str) or len(code)>512: raise ValueError()
+                raw,sig=code.strip().rsplit(".",1)
+                if not hmac.compare_digest(signed(raw),code.strip()): self.reply(403,{"error":"Code invalide"}); return
+                purpose,sub,expires=raw.split(":")
+                if purpose!="recover" or not re.fullmatch(r"sub_[A-Za-z0-9]+",sub) or not int(expires)>=int(time.time()): self.reply(403,{"error":"Code expiré ou invalide"}); return
+                d=stripe_call("subscriptions/"+quote(sub,safe=""))
+                if not active_sub(d) or d.get("livemode") is not False or not any(i.get("price",{}).get("id")==billing_config()[1] for i in d.get("items",{}).get("data",[])): self.reply(403,{"error":"Abonnement test inactif"}); return
+                self.reply(200,{"restored":True},extra=[("Set-Cookie","matchon_plus="+signed(sub)+"; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax")]); return
             if path=="/api/plus/portal":
                 d=sub_details(self.headers)
                 if not d or not d.get("customer"): self.reply(403,{"error":"Aucun abonnement sur cet appareil"}); return
@@ -541,7 +561,30 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command!="HEAD": self.wfile.write(body)
 
+def selftest():
+    today=dt.datetime.now(PARIS).date()
+    def event(home="Marseille",away="Lyon",unknown=False,**kw):
+        base=dict(start=dt.datetime.combine(today+dt.timedelta(days=1),dt.time(0 if unknown else 21),PARIS).isoformat(),sport="Football",league="Ligue 1",home=home,away=away,channels=[],sources=[],origin="calendar",time_unknown=unknown,provider_status=None,home_score=None,away_score=None,free=None)
+        return dict(base,**kw)
+    assert score_fields({"strStatus":"FT","intHomeScore":"0","intAwayScore":"2"})["home_score"]==0
+    assert score_fields({"strStatus":"HT","intHomeScore":"1","intAwayScore":"1"})["home_score"] is None
+    assert len(consolidate([event(),event(home="Olympique de Marseille",unknown=True)]))==1
+    assert not consolidate([event(),event(home="Olympique de Marseille",unknown=True)])[0]["time_unknown"]
+    assert len(consolidate([event(),event(away="Nice",unknown=True)]))==2
+    merged=consolidate([event(channels=["CANAL+"],origin="editorial"),event(unknown=True,provider_status="finished",home_score=0,away_score=1)])[0]
+    assert merged["channels"]==["CANAL+"] and merged["home_score"]==0
+    row=openfootball_row({"date":today.isoformat(),"team1":"A","team2":"B","score":{"ft":[0,0]}},"Test",today,"https://github.com/openfootball/football.json")
+    assert row and row["provider_status"]=="finished" and row["time_unknown"] and row["home_score"]==0
+    assert openfootball_row({"date":(today-dt.timedelta(days=1)).isoformat(),"team1":"A","team2":"B"},"Test",today,"https://github.com/openfootball/football.json") is None
+    assert openfootball_row({"date":(today+dt.timedelta(days=1)).isoformat(),"team1":"A","team2":"B","score":{"ft":[1,2]}},"Test",today,"https://github.com/openfootball/football.json")["provider_status"] is None
+    cal=ics_file([event(status="upcoming"),event(unknown=True,status="upcoming")],15).decode()
+    assert cal.count("BEGIN:VEVENT")==1 and "TRIGGER:-PT15M" in cal
+    assert not active_sub({"status":"past_due"}) and active_sub({"status":"active"})
+    assert not billing_config() or billing_config()[0].startswith("sk_test_")
+    print("MatchOn V11: 12 contrôles backend OK (hors réseau)",flush=True)
+
 if __name__=="__main__":
+    selftest()
     port=int(os.environ.get("PORT","8080"))
     print(f"MatchOn: {len(SEED)} rendez-vous éditoriaux; port {port}",flush=True)
     ThreadingHTTPServer(("0.0.0.0",port),Handler).serve_forever()
