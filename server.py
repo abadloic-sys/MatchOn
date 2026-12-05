@@ -237,18 +237,109 @@ def open_calendars(day):
         time.sleep(0.5)
     return rows,diag
 
+# Public-domain football results (CC0). Date-only data must never invent a kickoff.
+OPEN_FOOTBALL={"fr.1":"Ligue 1","en.1":"Premier League","en.2":"Championship","de.1":"Bundesliga","es.1":"Liga","it.1":"Serie A","nl.1":"Eredivisie","pt.1":"Liga Portugal"}
+def openfootball_row(m, league, day, source):
+    try:
+        d=dt.date.fromisoformat(m["date"])
+        h,a=m["team1"],m["team2"]
+        if not isinstance(h,str) or not isinstance(a,str) or not h or not a: return None
+        if not day-dt.timedelta(days=HISTORY)<=d<day+dt.timedelta(days=HORIZON): return None
+        scores=m.get("score",{}).get("ft")
+        final=isinstance(scores,list) and len(scores)==2 and all(type(x) is int and x>=0 for x in scores) and d<=day
+        if d<day and not final: return None
+        start=dt.datetime.combine(d,dt.time.min,PARIS)
+        return dict(start=start.isoformat(),sport="Football",league=league,home=h,away=a,channels=[],free=None,sources=[source],note="OpenFootball · domaine public",origin="calendar",provider_id="of:"+hashlib.sha256((league+"|"+str(d)+"|"+h+"|"+a).encode()).hexdigest(),provider_status="finished" if final else None,home_score=scores[0] if final else None,away_score=scores[1] if final else None,time_unknown=True)
+    except (ValueError,TypeError,KeyError,AttributeError): return None
+
+def openfootball(day):
+    y=day.year if day.month>=7 else day.year-1
+    season=f"{y}-{str(y+1)[-2:]}"
+    rows=[]; diag={"ok":0,"failed":0,"rows":0,"errors":{}}
+    def read(item):
+        code,league=item
+        url="https://raw.githubusercontent.com/openfootball/football.json/master/"+season+"/"+code+".json"
+        try:
+            with urlopen(Request(url,headers={"Accept":"application/json","User-Agent":"MatchOn/11.0"}),timeout=7) as res: doc=json.loads(res.read(2_000_000))
+            if not isinstance(doc.get("matches"),list): raise ValueError()
+            return code,[e for m in doc["matches"] if (e:=openfootball_row(m,league,day,"https://github.com/openfootball/football.json"))],None
+        except Exception as exc: return code,[],type(exc).__name__+(" "+str(exc.code) if hasattr(exc,"code") else "")
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for code,items,error in pool.map(read,OPEN_FOOTBALL.items()):
+            if error: diag["failed"]+=1; diag["errors"][code]=error
+            else: diag["ok"]+=1; rows.extend(items)
+    diag["rows"]=len(rows)
+    return rows,diag
+
+def editorial_updates(day):
+    # Versioned, manually verified French broadcast entries; never infer rights from league alone.
+    path=ROOT/"broadcasts.json"
+    try: records=json.loads(path.read_text(encoding="utf-8"))
+    except (OSError,ValueError): return []
+    out=[]
+    for r in records if isinstance(records,list) else []:
+        try:
+            stamp=dt.datetime.fromisoformat(r["start"])
+            if not stamp.tzinfo: continue
+            start=stamp.astimezone(PARIS)
+            if not day-dt.timedelta(days=HISTORY)<=start.date()<day+dt.timedelta(days=HORIZON): continue
+            verified=dt.datetime.fromisoformat(r["verified_at"])
+            if not verified.tzinfo or verified>dt.datetime.now(UTC) or dt.datetime.now(UTC)-verified>dt.timedelta(days=14): continue
+            sport,h,a,league=r["sport"],r["home"],r.get("away",""),r["league"]
+            channels=r["channels"]; source=r["source"]
+            if sport not in SPORTS or not all(isinstance(x,str) and x.strip() for x in (h,league)) or not isinstance(a,str): continue
+            if not isinstance(channels,list) or not channels or not all(isinstance(x,str) and x.strip() for x in channels): continue
+            if not isinstance(source,str) or urlsplit(source).scheme!="https" or not urlsplit(source).hostname: continue
+            out.append(dict(start=start.isoformat(),sport=sport,league=league,home=h,away=a,channels=channels,free=r.get("free") if type(r.get("free")) is bool else None,sources=[source],note="Diffusion vérifiée manuellement",origin="editorial",tv_verified=True,verified_at=verified.isoformat()))
+        except (ValueError,TypeError,KeyError): continue
+    return out
+
+def merge_event(old,e):
+    old["channels"]=list(dict.fromkeys(old.get("channels",[])+e.get("channels",[])))
+    old["sources"]=list(dict.fromkeys(old.get("sources",[])+e.get("sources",[])))
+    if old["origin"]!=e["origin"]: old["origin"]="mixed"
+    if e.get("tv_verified"): old["tv_verified"]=True; old["verified_at"]=e.get("verified_at")
+    if type(e.get("free")) is bool and (old.get("free") is None or e.get("tv_verified")): old["free"]=e["free"]
+    state=e.get("provider_status")
+    if state and (old.get("provider_status")!="finished" or state=="finished"):
+        old["provider_status"]=state
+        if state=="finished" and all(type(e.get(k)) is int for k in ("home_score","away_score")):
+            old["home_score"],old["away_score"]=e["home_score"],e["away_score"]
+    return old
+
+def consolidate(rows):
+    # Merge exact matches first; merge date-only entries only when the pairing is unique.
+    out={}
+    for e in rows:
+        k=key(e)
+        if k not in out: out[k]=dict(e)
+        else: merge_event(out[k],e)
+    same_day={}
+    for k,e in out.items():
+        group=(k[0],k[1][:10],k[2],k[3])
+        same_day.setdefault(group,[]).append(k)
+    for ks in same_day.values():
+        dated=[k for k in ks if not out[k].get("time_unknown")]
+        unknown=[k for k in ks if out[k].get("time_unknown")]
+        if len(dated)==1:
+            for k in unknown: merge_event(out[dated[0]],out.pop(k))
+    return list(out.values())
+
 def refresh(day):
     try:
         extra,fd=football_data(day)
         public,open_diag=open_calendars(day)
-        extra+=public
+        of,of_diag=openfootball(day)
+        extra+=public+of
         if extra:
             with LOCK: CACHE["rows"]=merge_cached(CACHE["rows"],extra,day)
         with LOCK:
             CACHE["diagnostics"]["open_calendars"]=open_diag
+            CACHE["diagnostics"]["openfootball"]=of_diag
         rows,diag=fetch_tv(day)
         diag["football_data"]=fd
         diag["open_calendars"]=open_diag
+        diag["openfootball"]=of_diag
         print("MatchOn sources:",json.dumps(diag,ensure_ascii=False),flush=True)
         rows+=extra
         with LOCK:
@@ -273,26 +364,13 @@ def snapshot():
         diag=dict(CACHE["diagnostics"])
         updated=CACHE["updated"]
         refreshing=CACHE["refreshing"]
-    out={}
-    ids={}
-    for source in [*SEED,*rows]:
+    valid=[]
+    for source in [*SEED,*rows,*editorial_updates(day)]:
         e=dict(source)
         try: d=dt.datetime.fromisoformat(e["start"]).astimezone(PARIS).date()
-        except ValueError: continue
-        if not day-dt.timedelta(days=HISTORY)<=d<day+dt.timedelta(days=HORIZON): continue
-        k=key(e)
-        pid=e.get("provider_id")
-        if pid and pid in ids: k=ids[pid]
-        if k in out:
-            old=out[k]
-            old["channels"]=list(dict.fromkeys(old["channels"]+e["channels"]))
-            old["sources"]=list(dict.fromkeys(old["sources"]+e["sources"]))
-            if old["origin"]!=e["origin"]: old["origin"]="mixed"
-            if e.get("provider_status") and (old.get("provider_status")!="finished" or e["provider_status"]=="finished"):
-                for field in ("provider_status","home_score","away_score"): old[field]=e.get(field)
-        else: out[k]=e
-        if pid: ids[pid]=k
-    events=sorted(out.values(),key=lambda e:(e["start"],e["sport"],e["home"]))
+        except (ValueError,TypeError,KeyError): continue
+        if day-dt.timedelta(days=HISTORY)<=d<day+dt.timedelta(days=HORIZON): valid.append(e)
+    events=sorted(consolidate(valid),key=lambda e:(e["start"],e["sport"],e["home"]))
     for e in events:
         start=dt.datetime.fromisoformat(e["start"])
         end=start+dt.timedelta(minutes=DURATIONS.get(e["sport"],150))
@@ -300,9 +378,10 @@ def snapshot():
         if confirmed=="ongoing" and now>start+dt.timedelta(hours=8): confirmed=None
         e["status"]=confirmed or (("upcoming" if start.date()>=day else "past") if e.get("time_unknown") else ("upcoming" if now<start else "ongoing" if now<end else "past"))
         e["status_confirmed"]=bool(confirmed)
+        e["tv_verified"]=bool(e.get("tv_verified"))
         if e["status"]!="finished": e["home_score"]=e["away_score"]=None
     api_count=sum(e["origin"] in ("api","mixed","calendar") for e in events)
-    return dict(generated_at=now.isoformat(),today=str(day),coverage="partial",horizon=HORIZON,history=HISTORY,trial=os.getenv("MATCHON_TRIAL","1")=="1",live_confirmed=False,diagnostics=diag,refreshing=refreshing,last_provider_success=updated,provider_events=api_count,editorial_events=sum(e["origin"] in ("editorial","mixed") for e in events),events=events)
+    return dict(generated_at=now.isoformat(),today=str(day),coverage="partial",horizon=HORIZON,history=HISTORY,trial=os.getenv("MATCHON_TRIAL","1")=="1",live_confirmed=any(e["status"]=="ongoing" and e["status_confirmed"] for e in events),diagnostics=diag,refreshing=refreshing,last_provider_success=updated,provider_events=api_count,editorial_events=sum(e["origin"] in ("editorial","mixed") for e in events),events=events)
 
 # Subscription preview: deliberately accepts only Stripe test keys.
 # No production charges until accounts, recovery, terms and billing tests are ready.
@@ -443,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/plus/status": self.billing_status(); return
         if path=="/api/plus/return" and self.command=="GET": self.billing_return(); return
         if path=="/api/health":
-            body=json.dumps({"running":True,"version":"10.0-hosted","editorial_seed":len(SEED),"trial":os.getenv("MATCHON_TRIAL","1")=="1"}).encode()
+            body=json.dumps({"running":True,"version":"11.0-hosted","editorial_seed":len(SEED),"trial":os.getenv("MATCHON_TRIAL","1")=="1"}).encode()
             mime="application/json"
         elif path=="/api/programme":
             body=json.dumps(snapshot(),ensure_ascii=False).encode()
