@@ -3,7 +3,9 @@ import os, json, re, time, threading, datetime as dt, html, unicodedata
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from urllib.request import Request, urlopen
-from urllib.parse import urlencode, quote, urlsplit
+from urllib.parse import urlencode, quote, urlsplit, parse_qs
+import hashlib, hmac, secrets
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from concurrent.futures import ThreadPoolExecutor
 
@@ -301,14 +303,144 @@ def snapshot():
     api_count=sum(e["origin"] in ("api","mixed","calendar") for e in events)
     return dict(generated_at=now.isoformat(),today=str(day),coverage="partial",horizon=HORIZON,history=HISTORY,trial=os.getenv("MATCHON_TRIAL","1")=="1",live_confirmed=False,diagnostics=diag,refreshing=refreshing,last_provider_success=updated,provider_events=api_count,editorial_events=sum(e["origin"] in ("editorial","mixed") for e in events),events=events)
 
+# Subscription preview: deliberately accepts only Stripe test keys.
+# No production charges until accounts, recovery, terms and billing tests are ready.
+APP_URL="https://matchon-04m2.onrender.com"
+def billing_config():
+    key=os.getenv("STRIPE_SECRET_KEY","").strip()
+    price=os.getenv("STRIPE_PRICE_ID","").strip()
+    secret=os.getenv("MATCHON_SESSION_SECRET","").strip()
+    return (key,price,secret) if key.startswith("sk_test_") and price.startswith("price_") and len(secret)>=32 else None
+
+def stripe_call(path,params=None):
+    cfg=billing_config()
+    if not cfg: raise ValueError("billing disabled")
+    req=Request("https://api.stripe.com/v1/"+path,data=urlencode(params).encode() if params is not None else None,
+                headers={"Authorization":"Bearer "+cfg[0],"Content-Type":"application/x-www-form-urlencoded","Stripe-Version":"2024-06-20"})
+    with urlopen(req,timeout=12) as res: return json.loads(res.read(1_000_000))
+
+def signed(value):
+    cfg=billing_config()
+    if not cfg: raise ValueError("billing disabled")
+    return value+"."+hmac.new(cfg[2].encode(),value.encode(),hashlib.sha256).hexdigest()
+
+def cookie_value(headers,name):
+    try:
+        cfg=billing_config()
+        if not cfg: return None
+        cookies=SimpleCookie(headers.get("Cookie",""))
+        v=cookies[name].value
+        raw,sig=v.rsplit(".",1)
+        if not hmac.compare_digest(signed(raw),v): return None
+        return raw
+    except (KeyError,ValueError,TypeError): return None
+
+def sub_details(headers):
+    sub=cookie_value(headers,"matchon_plus")
+    if not sub or not re.fullmatch(r"sub_[A-Za-z0-9]+",sub): return None
+    d=stripe_call("subscriptions/"+quote(sub,safe=""))
+    if d.get("livemode") is not False: return None
+    if not any(i.get("price",{}).get("id")==billing_config()[1] for i in d.get("items",{}).get("data",[])): return None
+    return d
+
+def active_sub(d):
+    return bool(d and d.get("status") in ("active","trialing"))
+
+def ics_escape(s):
+    return str(s).replace(chr(92),chr(92)*2).replace(chr(13),"").replace(chr(10),chr(92)+"n").replace(";",chr(92)+";").replace(",",chr(92)+",")
+
+def ics_file(events,minutes):
+    lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//MatchOn//Programme TV//FR","CALSCALE:GREGORIAN"]
+    now=dt.datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    for e in events:
+        start=dt.datetime.fromisoformat(e["start"]).astimezone(UTC)
+        if e.get("status")!="upcoming" or e.get("time_unknown") or start<=dt.datetime.now(UTC): continue
+        uid=hashlib.sha256((e["sport"]+e["start"]+e["home"]+e["away"]).encode()).hexdigest()+"@matchon"
+        title=e["home"]+(" – "+e["away"] if e["away"] else "")
+        lines+=["BEGIN:VEVENT","UID:"+uid,"DTSTAMP:"+now,"DTSTART:"+start.strftime("%Y%m%dT%H%M%SZ"),"SUMMARY:"+ics_escape(title),
+                "DESCRIPTION:"+ics_escape(e["league"]+" | "+(" / ".join(e["channels"]) or "Chaîne à confirmer"))]
+        if minutes: lines+=["BEGIN:VALARM","TRIGGER:-PT"+str(minutes)+"M","ACTION:DISPLAY","DESCRIPTION:"+ics_escape(title),"END:VALARM"]
+        lines+=["END:VEVENT"]
+    lines+=["END:VCALENDAR"]
+    return ("\r\n".join(lines)+"\r\n").encode()
+
 class Handler(BaseHTTPRequestHandler):
+    def reply(self,status,payload,kind="application/json; charset=utf-8",extra=()):
+        body=json.dumps(payload,ensure_ascii=False).encode() if isinstance(payload,dict) else payload
+        self.send_response(status)
+        self.send_header("Content-Type",kind)
+        self.send_header("Content-Length",str(len(body)))
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("X-Content-Type-Options","nosniff")
+        for k,v in extra: self.send_header(k,v)
+        self.end_headers()
+        if self.command!="HEAD": self.wfile.write(body)
+    def billing_status(self):
+        try:
+            d=sub_details(self.headers)
+            self.reply(200,{"enabled":bool(billing_config()),"test":True,"active":active_sub(d),"customer":bool(d)})
+        except Exception:
+            self.reply(503,{"enabled":bool(billing_config()),"test":True,"active":False,"error":"Vérification indisponible"})
+    def billing_return(self):
+        try:
+            sid=parse_qs(urlsplit(self.path).query).get("session_id",[""])[0]
+            nonce=cookie_value(self.headers,"matchon_checkout")
+            if not nonce or not re.fullmatch(r"cs_test_[A-Za-z0-9_]+",sid): raise ValueError()
+            d=stripe_call("checkout/sessions/"+quote(sid,safe=""))
+            sub=d.get("subscription")
+            if d.get("livemode") is not False or d.get("mode")!="subscription" or d.get("status")!="complete" or d.get("client_reference_id")!=nonce or not isinstance(sub,str) or not re.fullmatch(r"sub_[A-Za-z0-9]+",sub): raise ValueError()
+            details=stripe_call("subscriptions/"+quote(sub,safe=""))
+            if not active_sub(details) or details.get("livemode") is not False or not any(i.get("price",{}).get("id")==billing_config()[1] for i in details.get("items",{}).get("data",[])): raise ValueError()
+            self.reply(303,b"",extra=[("Location","/?plus=1"),("Set-Cookie","matchon_plus="+signed(sub)+"; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax"),("Set-Cookie","matchon_checkout=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax")])
+        except Exception: self.reply(303,b"",extra=[("Location","/?plus=error")])
+    def do_POST(self):
+        path=urlsplit(self.path).path
+        if self.headers.get("Origin")!=APP_URL:
+            self.reply(403,{"error":"Origine refusée"}); return
+        try:
+            if path=="/api/plus/checkout":
+                cfg=billing_config()
+                if not cfg: self.reply(503,{"error":"Abonnement test non configuré"}); return
+                if active_sub(sub_details(self.headers)): self.reply(409,{"error":"Abonnement déjà actif"}); return
+                price=stripe_call("prices/"+quote(cfg[1],safe=""))
+                if price.get("livemode") is not False or price.get("unit_amount")!=199 or price.get("currency")!="eur" or price.get("recurring",{}).get("interval")!="month" or price.get("recurring",{}).get("interval_count")!=1: raise ValueError("price mismatch")
+                nonce=secrets.token_urlsafe(24)
+                d=stripe_call("checkout/sessions",{"mode":"subscription","line_items[0][price]":cfg[1],"line_items[0][quantity]":"1","client_reference_id":nonce,"success_url":APP_URL+"/api/plus/return?session_id={CHECKOUT_SESSION_ID}","cancel_url":APP_URL+"/?plus=cancel"})
+                u=d.get("url","")
+                if urlsplit(u).scheme!="https" or urlsplit(u).hostname!="checkout.stripe.com": raise ValueError()
+                self.reply(200,{"url":u},extra=[("Set-Cookie","matchon_checkout="+signed(nonce)+"; Path=/; Max-Age=86400; Secure; HttpOnly; SameSite=Lax")]); return
+            if path=="/api/plus/portal":
+                d=sub_details(self.headers)
+                if not d or not d.get("customer"): self.reply(403,{"error":"Aucun abonnement sur cet appareil"}); return
+                p=stripe_call("billing_portal/sessions",{"customer":d["customer"],"return_url":APP_URL+"/?plus=1"})
+                u=p.get("url","")
+                if urlsplit(u).scheme!="https" or urlsplit(u).hostname!="billing.stripe.com": raise ValueError()
+                self.reply(200,{"url":u}); return
+            if path=="/api/plus/export":
+                if not active_sub(sub_details(self.headers)): self.reply(403,{"error":"Abonnement test actif requis"}); return
+                size=int(self.headers.get("Content-Length","0"))
+                if not 0<size<=65536: self.reply(400,{"error":"Sélection invalide"}); return
+                p=json.loads(self.rfile.read(size))
+                mins=p.get("minutes",15)
+                if mins not in (0,5,15,30,60): raise ValueError()
+                keys=p.get("events",[])
+                if not isinstance(keys,list) or len(keys)>200 or not all(isinstance(k,str) for k in keys): raise ValueError()
+                selected=set(keys)
+                rows=[e for e in snapshot()["events"] if "event:"+"|".join([e["sport"],e["start"],e["home"],e["away"]]) in selected]
+                self.reply(200,ics_file(rows,mins),"text/calendar; charset=utf-8",[("Content-Disposition",'attachment; filename="matchon-programme.ics"')]); return
+            self.reply(404,{"error":"Introuvable"})
+        except Exception:
+            self.reply(503,{"error":"Service indisponible ou configuration invalide"})
     def do_HEAD(self):
         self.do_GET()
     def do_GET(self):
         path=urlsplit(self.path).path
         files={"/":("hosted.html","text/html; charset=utf-8"),"/apercu":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/manifest.webmanifest":("manifest.webmanifest","application/manifest+json"),"/icon.svg":("icon.svg","image/svg+xml"),"/sw.js":("sw.js","text/javascript; charset=utf-8")}
+        if path=="/api/plus/status": self.billing_status(); return
+        if path=="/api/plus/return" and self.command=="GET": self.billing_return(); return
         if path=="/api/health":
-            body=json.dumps({"running":True,"version":"9.0-hosted","editorial_seed":len(SEED),"trial":os.getenv("MATCHON_TRIAL","1")=="1"}).encode()
+            body=json.dumps({"running":True,"version":"10.0-hosted","editorial_seed":len(SEED),"trial":os.getenv("MATCHON_TRIAL","1")=="1"}).encode()
             mime="application/json"
         elif path=="/api/programme":
             body=json.dumps(snapshot(),ensure_ascii=False).encode()
