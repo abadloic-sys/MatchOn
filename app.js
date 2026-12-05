@@ -32,8 +32,8 @@ function crest(t,sp){const p=Object.hasOwn(clubPalette[sp]||{},clubKey(t))?clubP
 function team(t,sp){return t?'<div class="team">'+crest(t,sp)+'<span>'+escape(t)+'</span></div>':""}
 function match(e,showDate){
 const state=e.status;
-const final=state==="finished"&&Number.isInteger(e.home_score)&&Number.isInteger(e.away_score);
-const desc=state==="ongoing"?'<small class="live">En cours'+(e.status_confirmed?'':'*')+'</small>':state==="finished"?'<small>Terminé</small>':state==="past"?'<small>Fin à confirmer</small>':state==="postponed"?'<small>Reporté</small>':state==="cancelled"?'<small>Annulé</small>':"";
+const final=state==="finished"&&!e.score_conflict&&Number.isInteger(e.home_score)&&Number.isInteger(e.away_score);
+const desc=state==="ongoing"?'<small class="live">En cours'+(e.status_confirmed?'':'*')+'</small>':state==="finished"?'<small>'+(e.score_conflict?"Score à vérifier":"Terminé")+'</small>':state==="past"?'<small>Fin à confirmer</small>':state==="postponed"?'<small>Reporté</small>':state==="cancelled"?'<small>Annulé</small>':"";
 const time=final?'<span style="font-size:15px">'+e.home_score+' – '+e.away_score+'</span>':state==="finished"?'<span>—</span>':e.time_unknown?'<small>Heure à confirmer</small>':escape(e.start.slice(11,16));
 const channels=(e.channels||[]).length?e.channels.map(c=>'<b>'+escape(c)+'</b>').join("")+'<small>'+escape(e.tv_verified?"Diffusion vérifiée"+(e.free===true?" · Gratuit":""):e.free===true?"Gratuit · à vérifier":"Diffusion à vérifier")+'</small>':'<b style="font-weight:600;font-style:normal;color:var(--muted)">Chaîne à confirmer</b>';
 return '<article class="event">'+star(id(e),e.home+" "+e.away)+'<div class="teams">'+team(e.home,e.sport)+team(e.away,e.sport)+'</div><div class="time">'+time+(showDate?'<small>'+dayOf(e).slice(8,10)+'/'+dayOf(e).slice(5,7)+'</small>':"")+desc+'</div><div class="channel">'+channels+(downloadable(e)?'<button class="calendar-action" data-calendar="'+enc(id(e))+'" aria-label="Ajouter au calendrier">+ Agenda</button>':'')+'</div></article>'}
