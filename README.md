@@ -1,0 +1,2 @@
+# MatchOn
+Guide TV sportif France, version de test hébergée. Démarrage : `python server.py` (Python 3.11+). Plan gratuit Render. Le programme éditorial V7 est conservé dans index.html, et l’interface hébergée lit /api/programme. Le mode gratuit TheSportsDB est partiel; aucune garantie de calendrier exhaustif ou de scores en direct. Les statuts horaires sont estimés. Les favoris sont stockés sur l’appareil. Ne jamais placer de clé API personnelle dans le dépôt. La version d’origine est accessible via /apercu.
