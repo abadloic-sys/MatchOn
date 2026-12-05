@@ -171,13 +171,82 @@ def football_data(day):
     except Exception as exc:
         return rows,{"configured":True,"ok":False,"error":type(exc).__name__+(" "+str(exc.code) if hasattr(exc,"code") else "")}
 
+# Open datasets: https://sporting-events.org/data/ (attribution required).
+OPEN_DATASETS=[
+    ("football","Football"),("ligue-1","Football"),("nba","Basketball"),
+    ("nhl-ice-hockey","Hockey"),("tennis","Tennis"),
+    ("rugby-union","Rugby"),("american-football","Football américain"),
+    ("basketball","Basketball"),("ice-hockey","Hockey"),("golf","Golf"),
+    ("cycling","Cyclisme"),("mma","MMA"),("baseball","Baseball"),
+    ("winter-sports","Sports d’hiver"),("athletics","Athlétisme"),
+    ("formula-1","Formule 1"),("motogp","MotoGP")
+]
+def open_dataset_row(row, sport, competition, slug, day):
+    if not isinstance(row,dict): return None
+    h=str(row.get("home_team") or "").strip()
+    a=str(row.get("away_team") or "").strip()
+    fixture=str(row.get("fixture") or "").strip()
+    # Do not publish generic opening weekends as individual matches.
+    if not h or not a:
+        if sport in {"Football","Basketball","Hockey","Rugby","Football américain","Baseball"}: return None
+        h=h or fixture
+    if not h: return None
+    try:
+        d=dt.date.fromisoformat(row["date_utc"])
+        t=str(row.get("time_utc") or "").strip()
+        if t:
+            start=dt.datetime.fromisoformat(d.isoformat()+"T"+t.replace("Z","+00:00"))
+            if not start.tzinfo: start=start.replace(tzinfo=UTC)
+            start=start.astimezone(PARIS)
+        else:
+            # Date-only record: midnight is a storage sentinel, never a displayed kickoff.
+            start=dt.datetime.combine(d,dt.time.min,PARIS)
+        if not day-dt.timedelta(days=HISTORY)<=start.date()<day+dt.timedelta(days=HORIZON): return None
+    except (ValueError,TypeError,KeyError): return None
+    state=norm(row.get("status") or "")
+    confirmed={"finished":"finished","completed":"finished","cancelled":"cancelled","canceled":"cancelled","postponed":"postponed"}.get(state)
+    if not confirmed and start.date()<day: return None
+    # The dataset's generic broadcast field does not establish French rights.
+    # No channel or score is guessed.
+    return dict(start=start.isoformat(),sport=sport,league=competition,home=h,away=a,channels=[],free=None,
+                sources=["https://sporting-events.org/data/"+slug+"/"],note="Sporting Events · calendrier ouvert",
+                origin="calendar",provider_id="open:"+str(row.get("url") or (slug+":"+str(row.get("match")))),
+                provider_status=confirmed,home_score=None,away_score=None,time_unknown=not bool(t))
+
+def open_calendars(day):
+    diag={"requests":0,"ok":0,"failed":0,"rows":0,"errors":{}}
+    rows=[]
+    for slug,sport in OPEN_DATASETS:
+        diag["requests"]+=1
+        try:
+            url="https://sporting-events.org/data/"+slug+".json"
+            with urlopen(Request(url,headers={"Accept":"application/json","User-Agent":"MatchOn/9.0"}),timeout=7) as res:
+                doc=json.loads(res.read(4_000_000))
+            if not isinstance(doc.get("events"),list): raise ValueError("invalid dataset")
+            comp=str(doc.get("competition") or sport)
+            parsed=[e for r in doc["events"] if (e:=open_dataset_row(r,sport,comp,slug,day))]
+            rows.extend(parsed)
+            diag["ok"]+=1
+            diag["rows"]+=len(parsed)
+        except Exception as exc:
+            diag["failed"]+=1
+            diag["errors"][slug]=type(exc).__name__+(" "+str(exc.code) if hasattr(exc,"code") else "")
+        time.sleep(0.5)
+    return rows,diag
+
 def refresh(day):
     try:
         extra,fd=football_data(day)
+        public,open_diag=open_calendars(day)
+        extra+=public
         if extra:
             with LOCK: CACHE["rows"]=merge_cached(CACHE["rows"],extra,day)
+        with LOCK:
+            CACHE["diagnostics"]["open_calendars"]=open_diag
         rows,diag=fetch_tv(day)
         diag["football_data"]=fd
+        diag["open_calendars"]=open_diag
+        print("MatchOn sources:",json.dumps(diag,ensure_ascii=False),flush=True)
         rows+=extra
         with LOCK:
             CACHE["diagnostics"]=diag
@@ -226,7 +295,7 @@ def snapshot():
         end=start+dt.timedelta(minutes=DURATIONS.get(e["sport"],150))
         confirmed=e.get("provider_status")
         if confirmed=="ongoing" and now>start+dt.timedelta(hours=8): confirmed=None
-        e["status"]=confirmed or ("upcoming" if now<start else "ongoing" if now<end else "past")
+        e["status"]=confirmed or (("upcoming" if start.date()>=day else "past") if e.get("time_unknown") else ("upcoming" if now<start else "ongoing" if now<end else "past"))
         e["status_confirmed"]=bool(confirmed)
         if e["status"]!="finished": e["home_score"]=e["away_score"]=None
     api_count=sum(e["origin"] in ("api","mixed","calendar") for e in events)
@@ -239,7 +308,7 @@ class Handler(BaseHTTPRequestHandler):
         path=urlsplit(self.path).path
         files={"/":("hosted.html","text/html; charset=utf-8"),"/apercu":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/manifest.webmanifest":("manifest.webmanifest","application/manifest+json"),"/icon.svg":("icon.svg","image/svg+xml"),"/sw.js":("sw.js","text/javascript; charset=utf-8")}
         if path=="/api/health":
-            body=json.dumps({"running":True,"version":"8.0-hosted","editorial_seed":len(SEED),"trial":os.getenv("MATCHON_TRIAL","1")=="1"}).encode()
+            body=json.dumps({"running":True,"version":"9.0-hosted","editorial_seed":len(SEED),"trial":os.getenv("MATCHON_TRIAL","1")=="1"}).encode()
             mime="application/json"
         elif path=="/api/programme":
             body=json.dumps(snapshot(),ensure_ascii=False).encode()
